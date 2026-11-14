@@ -396,16 +396,6 @@ def day_chips(g):
     return '<div class="chips">' + "".join(chips) + "</div>", usable
 
 
-def short_range(a, b):
-    """
-    설명: 기간 문구를 만든다('2026-09-22', '2026-10-16' → '2026-09-22~10-16', 같은 해면 뒤쪽 연도 생략).
-    주의 사항: 입력은 'YYYY-MM-DD'로 문자열화되는 값이어야 한다.
-    입력 타입->반환 타입: (str|date, str|date) -> str
-    """
-    a, b = str(a), str(b)
-    return f"{a}~{b[5:]}" if a[:4] == b[:4] else f"{a}~{b}"
-
-
 def summary_table(rows, colors):
     """
     설명: 그룹별 요약 표 HTML. 행마다 네 모델 중 가장 낮은 RMSE를 굵게, 숫자는 오른쪽 정렬·소수 4자리.
@@ -431,7 +421,9 @@ PANEL_C_TIP = ("요약 표의 RMSE는 배포 게이트와 같은 종목평균(�
                "일별 그래프·표는 평균 절대 오차로 쓰고, 그 크기는 그날 시장 변동이 클수록 커지므로 날짜끼리는 "
                "'하이브리드 ÷ 최선 baseline' 비율로 비교한다(1 미만 = 하이브리드가 baseline 셋을 모두 이김). "
                "운영 기록만 집계하고 시험 실행·과거 백테스트 실행은 뺐다. "
-               "사전 예측 = 모델 버전 시각(KST)이 평가일 08:30보다 이른 행, 나머지는 사후 계산.")
+               "사전 예측 = 모델 버전 시각(KST)이 평가일 08:30보다 이른 행, 나머지는 사후 계산. "
+               "운영 전체 = 사전+사후(실측 확정 행).")
+GROUP_ALL = "운영 전체(사전+사후)"
 OPS_TIP = ("평가일 = 예측 기준일 뒤 첫 거래일. 90행 미만인 날은 '불완전'으로 일별 값에서 뺀다. "
            "숫자 = 평균 절대 오차(종목 100개의 |예측 - 실현| 평균, 낮을수록 좋음, 그날 가장 낮은 값 굵게). "
            "실현 평균 = 그날 실현 변동성 평균(오차 크기의 기준), ÷최선 = 하이브리드 ÷ baseline 셋 중 최저(1 미만이면 모델 우세). "
@@ -440,55 +432,34 @@ OPS_TIP = ("평가일 = 예측 기준일 뒤 첫 거래일. 90행 미만인 날�
 
 def render_panel_c():
     """
-    설명: 운영 기록(사전·사후)과 백테스트 재생(최근 15거래일)의 예측 대 실현 성능을 그룹별로 나눠 그린다.
-    주의 사항: 실측 대기 행은 계산에서 뺀다. 재생 파일이 없으면 그 구역만 안내 문구로 바꾼다.
+    설명: 운영 기록(사전·사후)의 예측 대 실현 성능을 그룹별로 나눠 그린다.
+    주의 사항: 실측 대기 행은 계산에서 뺀다. 요약 표의 '운영 전체'는 사전+사후 행(실측 확정)을 합친 값이다.
     입력 타입->반환 타입: () -> None
     """
     st.subheader("성능 — 예측 대 실현", anchor=False, help=PANEL_C_TIP)
-    st.html('<div class="sub">종목평균 RMSE · 낮을수록 좋음</div>')
+    st.html('<div class="sub">운영 기록 · 종목평균 RMSE · 낮을수록 좋음</div>')
     try:
         ops = 데이터.operational_records()
     except Exception:
         lookup_failed("운영 기록")
         ops = None
-    try:
-        rep, meta = 데이터.replay_records()
-    except Exception:
-        lookup_failed("백테스트 재생 파일")
-        rep, meta = None, None
 
-    # 재생 구역: 운영 기록이 아니라는 칩 + 한 줄
-    rep_conf = None
-    if rep is None:
-        st.html(테마.status_chip("waiting", "재생 파일 없음")
-                + ' <span class="sub">대시보드\\백테스트_재생.py를 실행하면 생긴다</span>')
-    else:
-        rep_conf = rep[rep["group"] == 데이터.GROUP_REPLAY]
-        ep = meta.get("eval_period") or ["-", "-"]
-        tip = (f"현재 모델(버전 {meta['checkpoint_version']})로 과거 날짜를 다시 계산한 값이며 운영 중 기록이 아니다. "
-               f"학습·검증 구간(~{meta['split_val_end']}) 밖의 날짜만 사용. 생성 {meta['generated_at_kst']} KST, "
-               f"대상 기간 {ep[0]} ~ {ep[1]}, 데이터 마지막 확정일 {meta['data_last_confirmed_date']}, "
-               f"코드 {str(meta['code_commit'])[:12]}")
-        gen = str(meta["generated_at_kst"])[5:16]
-        st.html(f'<div class="body" title="{esc(tip)}"><span class="tag">백테스트 재생 · 운영 기록 아님</span> '
-                f'<span class="sub num">모델 {meta["checkpoint_version"]} · {short_range(ep[0], ep[1])} '
-                f'({meta["n_eval_days"]}거래일) · 학습·검증 구간 밖 · 생성 {gen}</span></div>')
-
-    # 그룹별 요약 표
+    # 그룹별 요약 표(사전·사후 + 운영 전체)
     groups = []
     if ops is not None:
         groups += [(name, ops[ops["group"] == name]) for name in (데이터.GROUP_PRE, 데이터.GROUP_POST)]
-    if rep_conf is not None:
-        groups.append((데이터.GROUP_REPLAY, rep_conf))
     plotted = [name for name, g in groups if g["realized_volatility"].notna().any()]
     color_of = {name: 테마.DATA_COLORS[i % len(테마.DATA_COLORS)] for i, name in enumerate(plotted)}
+    summary_groups = list(groups)
+    if ops is not None:
+        summary_groups.append((GROUP_ALL, ops[ops["group"].isin([데이터.GROUP_PRE, 데이터.GROUP_POST])]))
     summary = [{"그룹": name, "평가일 수": g["realized_date"].nunique(), "행 수": len(g),
                 "기간": f"{g['realized_date'].min()} ~ {g['realized_date'].max()}" if len(g) else "-",
-                **데이터.rmse_row(g)} for name, g in groups]
+                **데이터.rmse_row(g)} for name, g in summary_groups]
     if summary:
         st.html(summary_table(summary, [color_of.get(r["그룹"], 테마.BORDER) for r in summary]))
 
-    # 일별 비교: 하이브리드 ÷ 최선 baseline(평균 절대 오차 비율). 재생은 선, 운영은 점(90행 이상인 평가일만)
+    # 일별 비교: 하이브리드 ÷ 최선 baseline(평균 절대 오차 비율). 90행 이상인 평가일만, 점을 얇은 선으로 잇는다
     fig = go.Figure()
     hover = ("%{x}<br>하이브리드 ÷ %{customdata[1]} = %{y:.2f}<br>평균 절대 오차 하이브리드 %{customdata[0]:.3f} · "
              "%{customdata[1]} %{customdata[2]:.3f}<br>실현 평균 %{customdata[3]:.2f} · 평균 오차 %{customdata[4]:+.2f}"
@@ -497,11 +468,6 @@ def render_panel_c():
     def custom(c):
         return [c["하이브리드"], c["최선 baseline"], c["최선 값"], c["실현 평균"], c["평균 오차"]]
 
-    if rep_conf is not None and len(rep_conf):
-        days = sorted(rep_conf["realized_date"].unique())
-        cmp_ = [데이터.daily_compare(rep_conf[rep_conf["realized_date"] == d]) for d in days]
-        fig.add_trace(go.Scatter(x=days, y=[c["비율"] for c in cmp_], mode="lines+markers", name="재생 하이브리드",
-                                 customdata=[custom(c) for c in cmp_], hovertemplate=hover))
     op_days = []
     if ops is not None:
         conf = ops[ops["realized_status"] == "confirmed"]
@@ -512,8 +478,8 @@ def render_panel_c():
                for d, g, _, usable in op_days if usable]
         if pts:
             fig.add_trace(go.Scatter(
-                x=[p[0] for p in pts], y=[p[1]["비율"] for p in pts], mode="markers",
-                name="운영 하이브리드 (● 사전 · ✕ 사후·혼재)",
+                x=[p[0] for p in pts], y=[p[1]["비율"] for p in pts], mode="lines+markers",
+                name="운영 하이브리드 (● 사전 · ✕ 사후·혼재)", line=dict(width=1),
                 marker=dict(size=11, symbol=["circle" if p[2] else "x" for p in pts]),
                 customdata=[custom(p[1]) for p in pts], hovertemplate=hover))
     fig.update_traces(showlegend=True)  # 계열이 하나여도 범례(● 사전 · ✕ 사후)를 보인다

@@ -12,7 +12,8 @@
 |---|---|
 | main | 10/25 주석 브랜치 병합 `ce44963`(6번 20)·대시보드 휴장 표시 `006549e`·전체 데이터 재학습 머지 `61cabb2`(아래 1-2번). 그 전에 대시보드 `4c7155e`(10/19)·주간 튜닝 `754f744`(10/24)·실험 폴더 삭제 `73ff1c3`(10/25)이 들어왔다. 10/26 이후 코드 변경 없음(문서만). 운영 폴더 `C:\kch_Final_prj`는 10/25부터 main 체크아웃 |
 | 운영 모델 | 서빙 = train+val+test 전체 재학습 모델, 게이트 = train→val 모델(1-2번). 튜닝값은 보류(`best_params.json.hold_20261025`) → 기본값으로 운영(1-1번) |
-| 미병합 브랜치 | 실험 브랜치 `feature/tune-recent-folds`(`c96c7f4`, worktree `C:\kch_tune_recent`, push 안 함) — 튜닝 후보 재채점 실험용, 병합 대상 아님(6번 24). 정리 여부는 사람이 정한다 |
+| 미병합 브랜치 | 실험 브랜치 `feature/tune-recent-folds`(`c96c7f4`, worktree `C:\kch_tune_recent`, push 안 함) — 튜닝 후보 재채점 실험용, 병합 대상 아님(6번 24). 정리 여부는 사람이 정한다. **11/14 추가**: `feature/dashboard-no-replay`(worktree `C:\kch_dash_noreplay`, push 안 함) — 패널 C 백테스트 재생 제거, 병합은 사람 지시 대기 |
+| 11/14 대시보드 | 패널 C 백테스트 재생 제거(운영 기록으로 교체) — `대시보드/백테스트_재생.py`·`데이터.replay_records`·`대시보드/cache/.gitignore` 삭제, 요약 표에 "운영 전체(사전+사후)" 행 추가. 복구 태그 `pre-replay-removal`(= `f54d507`, 로컬). 상세 `대시보드/결정기록.md` 끝 항목. 아래 재생 언급은 이력 |
 | 10/27~10/31 | 실행은 전부 rc 0·게이트 통과·trusted 100행. 단 10/28·30·31은 05:00 미시작 → 사람이 깨운 뒤 보충 실행(6번 22·23) |
 | 11/1(일) 04:50·05:00·05:30 | 04:50 새 예약 작업 "Wake Helper 0450"(첫 실행), 05:00 일일 실행, 05:30 두 번째 주간 튜닝. 확인할 것은 6번 23·24 |
 | 11/6 | 재학습 운영 10거래일 실측 판단(6번 22) |
@@ -105,11 +106,11 @@
   - **패널 B(오늘의 예측)**: 최신 prediction_date 100종목. 상위 10 막대(절대값/평소 대비 토글), 전 종목 정렬 표(순위·코드·이름·예측·
     평소 대비·GARCH·입력 의심). 평소 대비 = 예측 ÷ 최근 60거래일 실현 변동성 평균(`model_predictions_realized` 뷰와 같은 정의).
     게이트 미통과·입력 의심이 하나라도 있으면 "참고용(신뢰 조건 미충족)" 칩. 종목명은 `constants.STOCKS`.
-  - **패널 C(성능)**: 운영(사전 예측)·운영(사후 계산)·백테스트 재생 세 그룹. 운영 = `model_registry.source='live'`(test·
+  - **패널 C(성능)**: 운영(사전 예측)·운영(사후 계산)·백테스트 재생 세 그룹(**11/14 재생 그룹 제거됨** — 지금은 사전·사후 + "운영 전체(사전+사후)"). 운영 = `model_registry.source='live'`(test·
     backtest_d4_20260914는 제외), 사전 예측 = model_version(KST) < 평가일 08:30. RMSE는 게이트와 같은 종목평균(하루치면 평균 절대 오차와
     같다). 90행 미만 평가일은 "불완전"으로 일별 RMSE에서 빼고, 두 버전이 섞인 날은 "버전 혼재" 칩. 10/18 기준 요약: 사전 10일
     824행 하이브리드 2.6054(GARCH 2.5321), 사후 5일 488행 1.9099(1.9051), 재생 15일 1,500행 2.3033(2.3326).
-  - **백테스트 재생 `대시보드/백테스트_재생.py`(수동 실행)**: 지정 체크포인트(기본 latest)로 실측 확정 최근 N(기본 15)거래일을 운영
+  - **백테스트 재생 `대시보드/백테스트_재생.py`(수동 실행) — 11/14 제거됨(이하 이력, 복구 태그 `pre-replay-removal`)**: 지정 체크포인트(기본 latest)로 실측 확정 최근 N(기본 15)거래일을 운영
     서빙 경로 그대로 다시 예측해 `대시보드/cache/backtest_replay.parquet`·`.meta.json`에만 쓴다(DB 쓰기 없음 — model_predictions는
     (ticker, target_date) UPSERT라 운영 행을 덮어쓰게 된다). 학습 없음, GARCH 캐시 읽기 전용, 실측은 뷰 SQL 그대로, split_val_end 이전
     날짜는 뺀다. 검증(체크포인트 20261017_200618, 평가일 9/22~10/16, 약 44초): R1 10/19 행 100개 예측·baseline 3종이 DB와 일치
@@ -137,7 +138,7 @@
     `$env:PIPELINE_LOG_DIR="C:\kch_Final_prj\logs"`, `$env:PYTHONUTF8="1"` 뒤
     `& C:\kch_Final_prj\.venv\Scripts\python.exe C:\kch_snap\scratchpad_1017\dashboard\run_env.py -m streamlit run 대시보드/운영_대시보드.py --server.port 8599`
     (`run_env.py`는 저장소에 없는 검증용 환경변수 래퍼로 scratchpad `C:\kch_snap\scratchpad_1017\dashboard\`에 있다 — 운영 `.env`의
-    NEON_DB_URL만 출력 없이 넣고 `C:\kch_dashboard`로 이동해 실행). 재생은 같은 방식으로
+    NEON_DB_URL만 출력 없이 넣고 `C:\kch_dashboard`로 이동해 실행). 재생은(11/14 제거됨) 같은 방식으로
     `-m 대시보드.백테스트_재생 --version <버전> --checkpoint-root "C:\kch_Final_prj\가격예측\checkpoints\pooled_volatility_hybrid"
     --garch-cache-dir "C:\kch_Final_prj\가격예측\checkpoints\garch_params"`(worktree에는 checkpoints가 없다). GARCH 재적합 뒤에는
     최신 체크포인트로 다시 만든다(`--version` 생략 = latest, 이유는 위 백테스트 재생 항목의 ⚠️). 종료는 Ctrl+C, 또는 8599 LISTEN PID를
@@ -211,7 +212,7 @@
 - **기록**: 체크포인트 버전 폴더(latest.txt)가 서빙 모델, 그 안 `gate_model/`에 1단계 모델. 서빙 meta에 `serving_model`·`gate_model_dir`·
   `final_refit`(epochs·n_rows·n_by_split·last_target_date·elapsed_sec). `split_*`·`n_train`·gate·model_registry 행은 1단계 값. MLflow tag·param
   `serving_model`, param `refit_epochs`·`refit_n_rows`·`refit_last_target_date`, 손실 수열 `refit_train_loss`, 지표 `refit_elapsed_sec`.
-  백테스트 재생은 `gate_model/`을 쓴다(위 1번 대시보드 2단계 ⚠️).
+  백테스트 재생은 `gate_model/`을 쓴다(위 1번 대시보드 2단계 ⚠️ — 재생은 11/14 제거됨).
 - **의미 변화**: 게이트는 서빙 모델이 아니라 "레시피(설정·epoch 수)" 검증이다. 서빙 모델 기준으로 test는 더 이상 holdout이 아니다(서빙 모델로
   과거 날짜를 평가하면 in-sample). 재학습 도입 뒤 예측 평균 수준이 약 +32% 이동한다(10/23 기준 2.23 → 3.05). 추가 소요 약 +43초.
 - **결정 이유**: 1단계 모델의 가중치·정규화가 train 구간 끝(약 2024년 10월)에 머물렀고 레벨 피처가 외삽 상태다. 최근 30일(9/08~10/23) 최대
@@ -366,7 +367,7 @@ pooled+종목임베딩 방향 예측(09-06, 무작위 수준으로 재확인) �
 16. ~~**병합 후속(2026-10-18)**~~ — 10/19 05:00 무인 실행(`d666dff`) 점검 통과, 10/22 GARCH 첫 재적합 확인(상태 요약 1-3번). 남은 worktree
     정리는 21번.
 17. **대시보드 후속(2026-10-19 병합 `4c7155e`)**: ① ⑤ 예측 저장 칸의 "덮어씀이면 실행 기록 수로 판정" 규칙과 수동·재시도 실행 표시(13번)를
-    사람이 확인한다. ② 3단계 미결 항목(상태 요약 1번 "대시보드 3단계" 끝)을 사람이 확인한다. ③ 백테스트 재생 파일은 10/26 이후 최신 체크포인트로
+    사람이 확인한다. ② 3단계 미결 항목(상태 요약 1번 "대시보드 3단계" 끝)을 사람이 확인한다. ③ (11/14 재생 제거로 종료) 백테스트 재생 파일은 10/26 이후 최신 체크포인트로
     다시 만든다 — 이제 재생은 `gate_model/`(게이트 모델)을 읽으므로 운영 그룹(재학습 모델)과 다른 모델을 잰다. ④ ⑧ 칸은 11/1 튜닝 전까지
     adopted로 보여 실제 운영(채택값 보류)과 다르다(1-1번 한계 ③). ⑤ 신뢰 조건을 만족한 실측 확정 운영 평가일이 15거래일 쌓이면 패널 C의
     운영 그룹만으로 성능을 본다.
@@ -1527,7 +1528,7 @@ FK: `fk_market_indicators_meta` ON UPDATE CASCADE ON DELETE RESTRICT
 
 - ⚠️ **전체 재학습·튜닝 도입 뒤 알려진 한계(2026-10-25)** — ① 채택된 튜닝값이 어느 날 게이트를 못 넘어도 기본값으로 자동 복귀하지 않는다
   (gate_passed=false로 저장되고 trusted 뷰에서 빠질 뿐). ② 게이트(val ~2025-10)와 튜닝 폴드는 KOSPI 레벨 외삽 구간(최근 |z| 약 14)을 보지 못해
-  외삽에 약한 설정을 거르지 못한다(10/25 채택값이 그 사례, 상태 요약 1-1번). ③ 대시보드 패널 C의 재생 그룹(gate_model)과 운영 그룹(재학습
+  외삽에 약한 설정을 거르지 못한다(10/25 채택값이 그 사례, 상태 요약 1-1번). ③ (11/14 재생 그룹 제거로 해소) 대시보드 패널 C의 재생 그룹(gate_model)과 운영 그룹(재학습
   모델)은 서로 다른 모델을 잰다. ④ 재학습 모델 도입 뒤 예측 평균 수준이 약 +32% 이동한다(10/23 기준 2.23 → 3.05) — 10/26 전후 운영 예측을
   한 구간으로 묶어 비교하지 말 것. ⑤ 서빙 모델 기준으로 test는 holdout이 아니고, 게이트는 서빙 모델이 아니라 레시피를 검증한다(1-2번).
 

@@ -1,9 +1,8 @@
-# 대시보드/데이터.py — 운영 대시보드의 DB·파일 조회 함수(패널 B 최신 예측, 패널 C 운영 기록·백테스트 재생)와 RMSE 집계.
+# 대시보드/데이터.py — 운영 대시보드의 DB 조회 함수(패널 B 최신 예측, 패널 C 운영 기록)와 RMSE 집계.
 # 규칙: DB는 db_manager로만 접속하고 연결마다 read_only로 연 뒤 rollback한다(쓰기 없음). NUMERIC은 SQL에서 float8로 읽는다.
 # 캐시는 st.cache_data(ttl=300)와 수동 새로고침만 쓴다(자동 새로고침 금지 — Neon 컴퓨트가 계속 깨어난다).
 # 배경: 결정기록.md의 "읽기 전용·수동 새로고침", "사전 예측 판정은 평가일 08:30"
 
-import json
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -112,14 +111,11 @@ def latest_predictions():
 # ── 패널 C: 성능 ──────────────────────────────────────────────────────────────────
 
 # 그룹 이름(화면 라벨). model_registry.source='live' 행만 운영으로 보고, 'test'와 backtest_d4_20260914는 이 화면에서 뺀다.
-GROUP_PRE, GROUP_POST, GROUP_REPLAY = "운영(사전 예측)", "운영(사후 계산)", "백테스트 재생"
+GROUP_PRE, GROUP_POST = "운영(사전 예측)", "운영(사후 계산)"
 PREDICTION_COLS = {"predicted_volatility": "하이브리드", "garch_baseline": "GARCH",
                    "sma20_baseline": "SMA20", "parkinson_sma20_baseline": "Parkinson"}
 MIN_ROWS_PER_DAY = 90  # 이보다 행이 적은 평가일은 일별 값에서 뺀다("불완전")
 PRE_CUTOFF_HOUR, PRE_CUTOFF_MINUTE = 8, 30  # model_version(KST)이 평가일 08:30보다 이르면 사전 예측
-REPLAY_DIR = os.environ.get("BACKTEST_REPLAY_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache"))
-REPLAY_PARQUET = os.path.join(REPLAY_DIR, "backtest_replay.parquet")
-REPLAY_META = os.path.join(REPLAY_DIR, "backtest_replay.meta.json")
 
 
 def is_pre_prediction(version, realized_date):
@@ -154,22 +150,6 @@ def operational_records():
            for v, d, s in zip(df["model_version"], df["realized_date"], df["realized_status"])]
     df["group"] = [GROUP_PRE if x else GROUP_POST if x is False else "실측 대기" for x in pre]
     return df
-
-
-@st.cache_data(ttl=TTL, show_spinner=False)
-def replay_records():
-    """
-    설명: 백테스트 재생 파일(대시보드/cache/)을 읽어 (DataFrame, meta dict)로 돌려준다. 파일이 없으면 (None, None).
-    주의 사항: 파일 읽기만. 재생은 대시보드/백테스트_재생.py를 사람이 실행해 만든다.
-    입력 타입->반환 타입: () -> (pd.DataFrame|None, dict|None)
-    """
-    if not (os.path.exists(REPLAY_PARQUET) and os.path.exists(REPLAY_META)):
-        return None, None
-    df = pd.read_parquet(REPLAY_PARQUET)
-    with open(REPLAY_META, encoding="utf-8") as f:
-        meta = json.load(f)
-    df["group"] = [GROUP_REPLAY if s == "confirmed" else "실측 대기" for s in df["realized_status"]]
-    return df, meta
 
 
 def tickermean_rmse(df, col):
