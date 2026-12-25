@@ -44,3 +44,6 @@ mlflow_artifacts/
 
 # Streamlit 비밀값 파일은 만들지 않지만, 생기더라도 커밋되지 않게 한다(2026-10-11)
 .streamlit/secrets.toml
+
+# 작업 일지(에이전트용 세션 기록) — 로컬에만 두고 저장소에는 올리지 않음(2026-12-25)
+CLAUDE.md
